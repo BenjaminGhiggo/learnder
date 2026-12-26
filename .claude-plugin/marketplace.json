@@ -1,0 +1,17 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "learnder",
+  "description": "Learnder: staged code explanations for Claude Code",
+  "owner": { "name": "BenjaminGhiggo" },
+  "plugins": [
+    {
+      "name": "learnder",
+      "description": "Understand any Python code by growing it from a hello world, stage by stage, as colored offline HTML lessons.",
+      "version": "1.0.0",
+      "author": { "name": "BenjaminGhiggo" },
+      "source": "./",
+      "category": "learning",
+      "homepage": "https://github.com/BenjaminGhiggo/learnder"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "name": "learnder",
+  "description": "Understand any Python code by growing it from a hello world, stage by stage, as colored offline HTML lessons.",
+  "version": "1.0.0",
+  "author": { "name": "BenjaminGhiggo" },
+  "homepage": "https://github.com/BenjaminGhiggo/learnder",
+  "repository": "https://github.com/BenjaminGhiggo/learnder",
+  "license": "MIT",
+  "keywords": ["learning", "education", "python", "explain-code"]
+}

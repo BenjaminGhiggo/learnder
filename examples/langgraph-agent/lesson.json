@@ -1,0 +1,966 @@
+{
+  "slug": "langgraph-agent",
+  "title": "Un agente con LangGraph",
+  "subtitle": "De un f-string a un agente que decide cuándo usar herramientas",
+  "lang": "es",
+  "target": "target.py",
+  "intro": "Este código crea un agente: un modelo de lenguaje que, cuando le falta información, **pide** ejecutar una herramienta (`get_weather`), recibe el resultado y responde. Lo construimos en 25 etapas. Cada una agrega una sola idea y se puede ejecutar.",
+  "prerequisites": "Variables, funciones, listas, diccionarios, `for` e `if` (lección de Python básico).",
+  "setup": [
+    "pip install langchain langchain-anthropic langgraph",
+    "export ANTHROPIC_API_KEY=..."
+  ],
+  "blocks": [
+    {
+      "id": "python-base",
+      "title": "El Python que LangChain da por sabido",
+      "summary": "f-strings, anotaciones de tipo, docstrings y decoradores. LangChain los usa sin explicarlos."
+    },
+    {
+      "id": "langchain",
+      "title": "LangChain: hablar con el modelo y darle herramientas",
+      "summary": "Llamar al modelo, convertir una función en herramienta y armar el bucle del agente a mano."
+    },
+    {
+      "id": "langgraph",
+      "title": "LangGraph: el bucle convertido en grafo",
+      "summary": "Estado, nodos y aristas. Al final, el bucle de la etapa 15 se escribe como un grafo."
+    }
+  ],
+  "stages": [
+    {
+      "n": 1,
+      "block": "python-base",
+      "slug": "f-string",
+      "title": "Insertar valores dentro de un texto",
+      "problem": "Quiero armar el mensaje del clima con el nombre de la ciudad adentro, sin pegar pedazos de texto a mano.",
+      "code": "code/stage-01.py",
+      "terms": [
+        {
+          "id": "fstring",
+          "label": "f\"...{x}...\"",
+          "tokens": [
+            "f\""
+          ],
+          "origin": "Sintaxis de Python (f-string)",
+          "receives": "Un texto con expresiones entre `{}`",
+          "does": "Evalúa cada `{...}` y lo reemplaza por su valor",
+          "returns": "Un `str` ya armado"
+        }
+      ],
+      "output": {
+        "kind": "real",
+        "text": "It is sunny in Lima"
+      },
+      "challenge": {
+        "question": "¿Qué imprime `print(f\"Sunny in {city.upper()}\")`?",
+        "answer": "`Sunny in LIMA`. Dentro de `{}` puede ir cualquier expresión, no solo una variable."
+      }
+    },
+    {
+      "n": 2,
+      "block": "python-base",
+      "slug": "funcion",
+      "title": "Meterlo en una función",
+      "problem": "Voy a pedir el clima de muchas ciudades y no quiero repetir el f-string cada vez.",
+      "code": "code/stage-02.py",
+      "terms": [
+        {
+          "id": "def",
+          "label": "def nombre(param):",
+          "tokens": [
+            "def"
+          ],
+          "origin": "Sintaxis de Python",
+          "receives": "Un nombre y parámetros entre paréntesis",
+          "does": "Guarda el bloque con sangría para ejecutarlo después",
+          "returns": "Nada al definirse; se ejecuta al llamarla con `()`"
+        },
+        {
+          "id": "return",
+          "label": "return x",
+          "tokens": [
+            "return"
+          ],
+          "origin": "Sintaxis de Python",
+          "receives": "Un valor",
+          "does": "Termina la función",
+          "returns": "Ese valor, a quien llamó a la función"
+        }
+      ],
+      "output": {
+        "kind": "real",
+        "text": "It is sunny in Lima"
+      },
+      "challenge": {
+        "question": "¿Qué imprime `print(get_weather(\"Cusco\"))`?",
+        "answer": "`It is sunny in Cusco`"
+      }
+    },
+    {
+      "n": 3,
+      "block": "python-base",
+      "slug": "anotaciones-de-tipo",
+      "title": "Declarar qué recibe y qué devuelve",
+      "problem": "Más adelante un LLM leerá esta función y tendrá que saber qué tipo de dato pasarle. Ahora mismo nada en el código lo dice.",
+      "code": "code/stage-03.py",
+      "terms": [
+        {
+          "id": "hints",
+          "label": "city: str  ·  -> str",
+          "tokens": [
+            "str",
+            "->"
+          ],
+          "origin": "Sintaxis de Python (anotaciones de tipo)",
+          "receives": "Un tipo después de `:` (para un parámetro) o de `->` (para el retorno)",
+          "does": "Documenta el tipo esperado. Python **no** lo comprueba al ejecutar",
+          "returns": "Nada; queda guardado en `get_weather.__annotations__`"
+        }
+      ],
+      "notes": [
+        "LangChain leerá estas anotaciones en la **etapa 10** para decirle al modelo qué argumentos acepta la herramienta."
+      ],
+      "output": {
+        "kind": "real",
+        "text": "It is sunny in Lima"
+      },
+      "challenge": {
+        "question": "¿Qué pasa si llamas `get_weather(123)`?",
+        "answer": "Funciona igual e imprime `It is sunny in 123`. Python no valida las anotaciones."
+      }
+    },
+    {
+      "n": 4,
+      "block": "python-base",
+      "slug": "docstring",
+      "title": "Describir la función con palabras",
+      "problem": "El LLM también necesitará saber **para qué** sirve la función, en lenguaje humano.",
+      "code": "code/stage-04.py",
+      "terms": [
+        {
+          "id": "docstring",
+          "label": "\"\"\"...\"\"\"",
+          "tokens": [
+            "\"\"\""
+          ],
+          "origin": "Convención de Python (docstring)",
+          "receives": "Un texto escrito justo debajo del `def`",
+          "does": "Describe qué hace la función",
+          "returns": "Nada; queda guardado en `.__doc__`"
+        },
+        {
+          "id": "doc",
+          "label": ".__doc__",
+          "tokens": [
+            "__doc__"
+          ],
+          "origin": "Atributo que tiene toda función",
+          "receives": "—",
+          "does": "Guarda el docstring",
+          "returns": "El texto del docstring, o `None` si no hay"
+        }
+      ],
+      "notes": [
+        "La descripción de la herramienta en la **etapa 10** sale de aquí."
+      ],
+      "output": {
+        "kind": "real",
+        "text": "It is sunny in Lima\nReturn the weather for a city."
+      }
+    },
+    {
+      "n": 5,
+      "block": "python-base",
+      "slug": "funciones-como-valores",
+      "title": "Una función que recibe otra función",
+      "problem": "Quiero cambiar lo que hace `get_weather` (que \"grite\" el resultado) sin tocar su código.",
+      "code": "code/stage-05.py",
+      "terms": [
+        {
+          "id": "loud",
+          "label": "loud(fn)",
+          "tokens": [
+            "loud",
+            "wrapper"
+          ],
+          "origin": "La definimos aquí",
+          "receives": "Una función `fn`",
+          "does": "Crea `wrapper`, que llama a `fn` y pasa su resultado a mayúsculas",
+          "returns": "`wrapper`, una función nueva. **No** la ejecuta"
+        },
+        {
+          "id": "upper",
+          "label": ".upper()",
+          "tokens": [
+            "upper"
+          ],
+          "origin": "Método de `str`",
+          "receives": "Nada",
+          "does": "Convierte las letras a mayúsculas",
+          "returns": "Un `str` nuevo"
+        },
+        {
+          "id": "rebind",
+          "label": "get_weather = loud(get_weather)",
+          "tokens": [
+            "="
+          ],
+          "origin": "Asignación normal de Python",
+          "receives": "La función original (sin `()`)",
+          "does": "Hace que el nombre `get_weather` apunte a la versión envuelta",
+          "returns": "—"
+        }
+      ],
+      "notes": [
+        "Una función escrita **sin** `()` es un valor, igual que un número: se puede pasar a otra función y devolver."
+      ],
+      "output": {
+        "kind": "real",
+        "text": "IT IS SUNNY IN LIMA"
+      },
+      "challenge": {
+        "question": "Dentro de `loud`, ¿por qué dice `return wrapper` y no `return wrapper()`?",
+        "answer": "Porque queremos devolver la función para usarla después. `wrapper()` la ejecutaría en ese momento (y fallaría, porque falta `city`)."
+      }
+    },
+    {
+      "n": 6,
+      "block": "python-base",
+      "slug": "decorador",
+      "title": "El atajo @",
+      "problem": "La línea `get_weather = loud(get_weather)` queda lejos del `def` y es fácil pasarla por alto.",
+      "code": "code/stage-06.py",
+      "terms": [
+        {
+          "id": "deco",
+          "label": "@loud",
+          "tokens": [
+            "@"
+          ],
+          "origin": "Sintaxis de Python (decorador)",
+          "receives": "La función definida justo debajo",
+          "does": "Ejecuta `get_weather = loud(get_weather)` automáticamente",
+          "returns": "El nombre queda apuntando a lo que devolvió `loud`"
+        }
+      ],
+      "notes": [
+        "En la **etapa 10**, `@tool` hace exactamente esto."
+      ],
+      "output": {
+        "kind": "real",
+        "text": "IT IS SUNNY IN LIMA"
+      },
+      "challenge": {
+        "question": "¿Qué imprimiría ahora `print(get_weather.__doc__)`?",
+        "answer": "`None`. El nombre apunta a `wrapper`, que no tiene docstring. Por eso los decoradores reales copian esa información con `functools.wraps`."
+      }
+    },
+    {
+      "n": 7,
+      "block": "langchain",
+      "slug": "hablar-con-el-modelo",
+      "title": "Hablar con el modelo",
+      "problem": "Hasta aquí todo es Python puro. Ahora queremos mandarle un mensaje a un modelo de lenguaje.",
+      "code": "code/stage-07.py",
+      "diff_from": null,
+      "requires": [
+        "ANTHROPIC_API_KEY"
+      ],
+      "terms": [
+        {
+          "id": "init",
+          "label": "init_chat_model(\"proveedor:modelo\")",
+          "tokens": [
+            "init_chat_model"
+          ],
+          "origin": "Paquete `langchain` (módulo `langchain.chat_models`)",
+          "receives": "Un texto como `\"anthropic:claude-sonnet-5-5\"`",
+          "does": "Busca la integración del proveedor (`langchain-anthropic`) y crea el cliente",
+          "returns": "Un modelo de chat (aquí, un `ChatAnthropic`)"
+        },
+        {
+          "id": "invoke",
+          "label": ".invoke(entrada)",
+          "tokens": [
+            "invoke"
+          ],
+          "origin": "Método que tienen todos los modelos de LangChain",
+          "receives": "Un texto o una lista de mensajes",
+          "does": "Envía la petición al modelo y espera la respuesta",
+          "returns": "Un `AIMessage`"
+        },
+        {
+          "id": "type",
+          "label": "type(x)",
+          "tokens": [
+            "type"
+          ],
+          "origin": "Viene con Python",
+          "receives": "Cualquier valor",
+          "does": "Averigua de qué clase es",
+          "returns": "La clase del valor"
+        }
+      ],
+      "output": {
+        "kind": "expected",
+        "text": "<class 'langchain_core.messages.ai.AIMessage'>"
+      }
+    },
+    {
+      "n": 8,
+      "block": "langchain",
+      "slug": "contenido",
+      "title": "Sacar el texto de la respuesta",
+      "problem": "`AIMessage` es un objeto con mucha información. Yo solo quiero el texto que escribió el modelo.",
+      "code": "code/stage-08.py",
+      "requires": [
+        "ANTHROPIC_API_KEY"
+      ],
+      "terms": [
+        {
+          "id": "content",
+          "label": ".content",
+          "tokens": [
+            "content"
+          ],
+          "origin": "Atributo de `AIMessage`",
+          "receives": "—",
+          "does": "Guarda lo que escribió el modelo",
+          "returns": "El texto de la respuesta"
+        }
+      ],
+      "output": {
+        "kind": "expected",
+        "text": "Hello! How can I help you today?"
+      }
+    },
+    {
+      "n": 9,
+      "block": "langchain",
+      "slug": "historial",
+      "title": "Conversación con historial",
+      "problem": "El modelo no recuerda nada entre una llamada y otra. Si le pregunto mi nombre, no lo sabe.",
+      "code": "code/stage-09.py",
+      "requires": [
+        "ANTHROPIC_API_KEY"
+      ],
+      "terms": [
+        {
+          "id": "message",
+          "label": "{\"role\": ..., \"content\": ...}",
+          "tokens": [
+            "role"
+          ],
+          "origin": "Formato de mensajes de chat (LangChain lo acepta como `dict`)",
+          "receives": "`role` (`user`, `assistant`, `system`) y `content`",
+          "does": "Representa un turno de la conversación",
+          "returns": "—; `invoke` recibe la lista completa"
+        }
+      ],
+      "output": {
+        "kind": "expected",
+        "text": "Your name is Ana."
+      },
+      "challenge": {
+        "question": "Si borras los dos primeros mensajes, ¿qué responde?",
+        "answer": "Que no sabe tu nombre. El modelo solo ve lo que hay en la lista."
+      }
+    },
+    {
+      "n": 10,
+      "block": "langchain",
+      "slug": "herramienta",
+      "title": "Convertir la función en herramienta",
+      "problem": "El modelo no puede consultar el clima por sí solo. Queremos ofrecerle nuestra función, descrita de forma que la entienda.",
+      "code": "code/stage-10.py",
+      "diff_from": 6,
+      "terms": [
+        {
+          "id": "tool",
+          "label": "@tool",
+          "tokens": [
+            "tool"
+          ],
+          "origin": "`langchain_core.tools`",
+          "receives": "Una función con anotaciones de tipo y docstring",
+          "does": "La envuelve en un objeto herramienta, igual que `@loud` en la etapa 6",
+          "returns": "Un `StructuredTool`"
+        },
+        {
+          "id": "meta",
+          "label": ".name · .description · .args",
+          "tokens": [
+            "name",
+            "description",
+            "args"
+          ],
+          "origin": "Atributos de la herramienta",
+          "receives": "—",
+          "does": "El nombre sale del `def`, la descripción del docstring (etapa 4) y los args de las anotaciones (etapa 3)",
+          "returns": "Lo que el modelo verá de la herramienta"
+        }
+      ],
+      "notes": [
+        "Esta etapa se compara con la **etapa 6**: `@loud` → `@tool`. Es el mismo mecanismo con otro envoltorio."
+      ],
+      "output": {
+        "kind": "real",
+        "text": "get_weather\nReturn the weather for a city.\n{'city': {'title': 'City', 'type': 'string'}}"
+      }
+    },
+    {
+      "n": 11,
+      "block": "langchain",
+      "slug": "ejecutar-herramienta",
+      "title": "Ejecutar la herramienta",
+      "problem": "Ahora `get_weather` es un objeto herramienta, no una función normal. ¿Cómo se ejecuta?",
+      "code": "code/stage-11.py",
+      "terms": [
+        {
+          "id": "tinvoke",
+          "label": "tool.invoke(dict)",
+          "tokens": [
+            "invoke"
+          ],
+          "origin": "Método de las herramientas (el mismo nombre que en los modelos)",
+          "receives": "Un `dict` con los argumentos: `{\"city\": \"Lima\"}`",
+          "does": "Valida los argumentos con los tipos y llama a la función original",
+          "returns": "Lo que devuelve la función: un `str`"
+        }
+      ],
+      "output": {
+        "kind": "real",
+        "text": "It is sunny in Lima"
+      },
+      "challenge": {
+        "question": "¿Qué pasa con `get_weather.invoke({\"town\": \"Lima\"})`?",
+        "answer": "Lanza un `ValidationError`, porque falta el argumento `city`."
+      }
+    },
+    {
+      "n": 12,
+      "block": "langchain",
+      "slug": "bind-tools",
+      "title": "Darle la herramienta al modelo",
+      "problem": "Tengo un modelo (etapa 8) y una herramienta (etapa 11) por separado. El modelo todavía no sabe que la herramienta existe.",
+      "code": "code/stage-12.py",
+      "requires": [
+        "ANTHROPIC_API_KEY"
+      ],
+      "terms": [
+        {
+          "id": "bind",
+          "label": ".bind_tools(lista)",
+          "tokens": [
+            "bind_tools"
+          ],
+          "origin": "Método de los modelos de chat",
+          "receives": "Una lista de herramientas",
+          "does": "Adjunta la descripción de cada herramienta a cada petición",
+          "returns": "Un modelo **nuevo** que sabe que las herramientas existen"
+        },
+        {
+          "id": "calls",
+          "label": "response.tool_calls",
+          "tokens": [
+            "tool_calls"
+          ],
+          "origin": "Atributo de `AIMessage`",
+          "receives": "—",
+          "does": "Guarda las herramientas que el modelo **pide** ejecutar",
+          "returns": "Una lista de pedidos: `name`, `args`, `id`"
+        }
+      ],
+      "notes": [
+        "**El modelo no ejecuta nada.** Solo responde con un pedido: qué herramienta y con qué argumentos."
+      ],
+      "output": {
+        "kind": "expected",
+        "text": "[{'name': 'get_weather', 'args': {'city': 'Lima'}, 'id': 'toolu_01...', 'type': 'tool_call'}]"
+      }
+    },
+    {
+      "n": 13,
+      "block": "langchain",
+      "slug": "cumplir-el-pedido",
+      "title": "Cumplir el pedido",
+      "problem": "El modelo pidió `get_weather(city=\"Lima\")`. Alguien tiene que cumplir ese pedido, y ese alguien somos nosotros.",
+      "code": "code/stage-13.py",
+      "requires": [
+        "ANTHROPIC_API_KEY"
+      ],
+      "terms": [
+        {
+          "id": "callinvoke",
+          "label": "tool.invoke(tool_call)",
+          "tokens": [
+            "invoke"
+          ],
+          "origin": "El mismo `invoke` de la etapa 11",
+          "receives": "El pedido completo (con su `id`), no solo los argumentos",
+          "does": "Ejecuta la herramienta con los `args` del pedido",
+          "returns": "Un `ToolMessage`: el resultado + el `tool_call_id` del pedido al que responde"
+        }
+      ],
+      "output": {
+        "kind": "expected",
+        "text": "content='It is sunny in Lima' name='get_weather' id='lc_...' tool_call_id='toolu_01...'"
+      }
+    },
+    {
+      "n": 14,
+      "block": "langchain",
+      "slug": "devolver-resultado",
+      "title": "Devolverle el resultado al modelo",
+      "problem": "Ya tengo el resultado, pero el usuario quería una respuesta en lenguaje natural. El modelo tiene que ver su pedido **y** el resultado.",
+      "code": "code/stage-14.py",
+      "requires": [
+        "ANTHROPIC_API_KEY"
+      ],
+      "terms": [
+        {
+          "id": "append",
+          "label": ".append(x)",
+          "tokens": [
+            "append"
+          ],
+          "origin": "Método de las listas",
+          "receives": "Un mensaje",
+          "does": "Lo agrega al final del historial",
+          "returns": "`None`"
+        }
+      ],
+      "notes": [
+        "El orden importa: pregunta → pedido del modelo (`AIMessage` con `tool_calls`) → resultado (`ToolMessage`)."
+      ],
+      "output": {
+        "kind": "expected",
+        "text": "It's sunny in Lima right now."
+      }
+    },
+    {
+      "n": 15,
+      "block": "langchain",
+      "slug": "bucle-del-agente",
+      "title": "El bucle del agente, hecho a mano",
+      "problem": "El modelo podría pedir varias herramientas, una tras otra. No sé de antemano cuántas veces hay que repetir el paso anterior.",
+      "code": "code/stage-15.py",
+      "requires": [
+        "ANTHROPIC_API_KEY"
+      ],
+      "terms": [
+        {
+          "id": "while",
+          "label": "while cond:",
+          "tokens": [
+            "while"
+          ],
+          "origin": "Sintaxis de Python",
+          "receives": "Una condición",
+          "does": "Repite el bloque mientras la condición sea verdadera. Una lista vacía cuenta como falsa",
+          "returns": "Nada (es una instrucción)"
+        }
+      ],
+      "notes": [
+        "🎯 **Esto ya es un agente.** LangGraph no inventa nada nuevo: ordena este mismo bucle como un grafo."
+      ],
+      "output": {
+        "kind": "expected",
+        "text": "It's sunny in Lima right now."
+      },
+      "challenge": {
+        "question": "Si el modelo nunca pide herramientas, ¿cuántas veces se ejecuta el bloque del `while`?",
+        "answer": "Cero veces. `tool_calls` es una lista vacía, que cuenta como falsa, así que se imprime directamente la primera respuesta."
+      }
+    },
+    {
+      "n": 16,
+      "block": "langgraph",
+      "slug": "estado",
+      "title": "Definir la forma del estado",
+      "problem": "En la etapa 15, `messages` es una variable suelta. LangGraph necesita saber de antemano qué datos viajan por el grafo.",
+      "code": "code/stage-16.py",
+      "diff_from": null,
+      "terms": [
+        {
+          "id": "typeddict",
+          "label": "class State(TypedDict)",
+          "tokens": [
+            "TypedDict",
+            "class"
+          ],
+          "origin": "`typing`, de la biblioteca estándar",
+          "receives": "Pares `clave: tipo` dentro de la clase",
+          "does": "Describe qué claves tiene un diccionario y de qué tipo es cada una",
+          "returns": "Un tipo `State` que se usa como molde"
+        }
+      ],
+      "notes": [
+        "Empezamos con un estado de juguete (`text`) para ver el mecanismo sin un LLM de por medio."
+      ],
+      "output": {
+        "kind": "real",
+        "text": "{'text': <class 'str'>}"
+      }
+    },
+    {
+      "n": 17,
+      "block": "langgraph",
+      "slug": "nodo",
+      "title": "Un nodo es una función",
+      "problem": "¿Qué es un nodo? Nada más que una función que recibe el estado.",
+      "code": "code/stage-17.py",
+      "terms": [
+        {
+          "id": "node",
+          "label": "def shout(state)",
+          "tokens": [
+            "shout"
+          ],
+          "origin": "La definimos aquí",
+          "receives": "El estado completo",
+          "does": "Calcula lo que cambia",
+          "returns": "**Solo las claves que cambian**: `{\"text\": ...}`"
+        }
+      ],
+      "output": {
+        "kind": "real",
+        "text": "{'text': 'HOLA'}"
+      }
+    },
+    {
+      "n": 18,
+      "block": "langgraph",
+      "slug": "armar-el-grafo",
+      "title": "Armar el grafo (todavía sin ejecutarlo)",
+      "problem": "Tengo un nodo, pero quiero decir en qué orden se ejecutan las cosas.",
+      "code": "code/stage-18.py",
+      "terms": [
+        {
+          "id": "stategraph",
+          "label": "StateGraph(State)",
+          "tokens": [
+            "StateGraph"
+          ],
+          "origin": "`langgraph.graph`",
+          "receives": "La forma del estado",
+          "does": "Crea un constructor de grafos vacío",
+          "returns": "Un `StateGraph` (el plano)"
+        },
+        {
+          "id": "addnode",
+          "label": "add_node(nombre, función)",
+          "tokens": [
+            "add_node"
+          ],
+          "origin": "Método de `StateGraph`",
+          "receives": "Un nombre y la función **sin** `()` (como en la etapa 5)",
+          "does": "Registra el nodo",
+          "returns": "El mismo constructor"
+        },
+        {
+          "id": "addedge",
+          "label": "add_edge(a, b)",
+          "tokens": [
+            "add_edge"
+          ],
+          "origin": "Método de `StateGraph`",
+          "receives": "Dos nombres de nodos",
+          "does": "Dice \"después de `a`, sigue `b`\"",
+          "returns": "El mismo constructor"
+        },
+        {
+          "id": "startend",
+          "label": "START · END",
+          "tokens": [
+            "START",
+            "END"
+          ],
+          "origin": "`langgraph.graph`",
+          "receives": "—",
+          "does": "Nodos especiales que marcan la entrada y la salida del grafo",
+          "returns": "—"
+        }
+      ],
+      "notes": [
+        "Todavía no se ejecuta nada: solo es el plano. Por eso imprimimos los nodos registrados."
+      ],
+      "output": {
+        "kind": "real",
+        "text": "['shout']"
+      }
+    },
+    {
+      "n": 19,
+      "block": "langgraph",
+      "slug": "compilar-y-ejecutar",
+      "title": "Compilar y ejecutar",
+      "problem": "El plano está listo. Ahora quiero hacerlo funcionar.",
+      "code": "code/stage-19.py",
+      "terms": [
+        {
+          "id": "compile",
+          "label": ".compile()",
+          "tokens": [
+            "compile"
+          ],
+          "origin": "Método de `StateGraph`",
+          "receives": "Nada",
+          "does": "Revisa el plano: que los nodos existan y que haya un camino desde `START`",
+          "returns": "Un grafo ejecutable"
+        },
+        {
+          "id": "ginvoke",
+          "label": "graph.invoke(estado)",
+          "tokens": [
+            "invoke"
+          ],
+          "origin": "Método del grafo compilado (otra vez `invoke`)",
+          "receives": "El estado inicial",
+          "does": "Recorre los nodos de `START` a `END`",
+          "returns": "El estado final"
+        }
+      ],
+      "output": {
+        "kind": "real",
+        "text": "{'text': 'HOLA'}"
+      },
+      "challenge": {
+        "question": "¿Qué devuelve `graph.invoke({\"text\": \"adiós\"})`?",
+        "answer": "`{'text': 'ADIÓS'}`"
+      }
+    },
+    {
+      "n": 20,
+      "block": "langgraph",
+      "slug": "dos-nodos",
+      "title": "Dos nodos en fila",
+      "problem": "¿Qué recibe el segundo nodo: el estado inicial o el que dejó el primero?",
+      "code": "code/stage-20.py",
+      "terms": [
+        {
+          "id": "exclaim",
+          "label": "exclaim(state)",
+          "tokens": [
+            "exclaim"
+          ],
+          "origin": "La definimos aquí",
+          "receives": "El estado **que dejó `shout`**",
+          "does": "Le agrega `!`",
+          "returns": "`{\"text\": ...}`"
+        }
+      ],
+      "output": {
+        "kind": "real",
+        "text": "{'text': 'HOLA!'}"
+      },
+      "challenge": {
+        "question": "Si inviertes el orden (`exclaim` antes que `shout`), ¿cambia el resultado?",
+        "answer": "No. `'hola!'.upper()` también da `'HOLA!'`."
+      }
+    },
+    {
+      "n": 21,
+      "block": "langgraph",
+      "slug": "estado-de-mensajes",
+      "title": "Un estado hecho de mensajes",
+      "problem": "Con `State`, lo que devuelve un nodo **reemplaza** el valor anterior. Con mensajes queremos **agregar** al historial, como el `append` de la etapa 14.",
+      "code": "code/stage-21.py",
+      "terms": [
+        {
+          "id": "msgstate",
+          "label": "MessagesState",
+          "tokens": [
+            "MessagesState"
+          ],
+          "origin": "`langgraph.graph`",
+          "receives": "—",
+          "does": "Es un estado que ya trae la clave `messages`. Lo que devuelve un nodo **se agrega** a la lista, y los `dict` se convierten en objetos mensaje",
+          "returns": "—"
+        },
+        {
+          "id": "tname",
+          "label": "type(m).__name__",
+          "tokens": [
+            "__name__"
+          ],
+          "origin": "`type` (etapa 7) + atributo de toda clase",
+          "receives": "—",
+          "does": "Da el nombre de la clase",
+          "returns": "Un texto como `\"AIMessage\"`"
+        }
+      ],
+      "output": {
+        "kind": "real",
+        "text": "HumanMessage Hello\nAIMessage Hi!"
+      }
+    },
+    {
+      "n": 22,
+      "block": "langgraph",
+      "slug": "chatbot",
+      "title": "El nodo llama al modelo",
+      "problem": "Nuestro nodo devuelve siempre `\"Hi!\"`. Queremos que la respuesta la escriba el LLM.",
+      "code": "code/stage-22.py",
+      "requires": [
+        "ANTHROPIC_API_KEY"
+      ],
+      "terms": [
+        {
+          "id": "callmodel",
+          "label": "call_model(state)",
+          "tokens": [
+            "call_model"
+          ],
+          "origin": "La definimos aquí",
+          "receives": "El estado con el historial de mensajes",
+          "does": "Le pasa el historial al modelo (etapa 9)",
+          "returns": "`{\"messages\": [respuesta]}`, que `MessagesState` **agrega** al historial"
+        },
+        {
+          "id": "last",
+          "label": "lista[-1]",
+          "tokens": [
+            "-"
+          ],
+          "origin": "Sintaxis de Python",
+          "receives": "Una posición negativa",
+          "does": "Cuenta desde el final",
+          "returns": "El último elemento"
+        }
+      ],
+      "output": {
+        "kind": "expected",
+        "text": "Hello! How can I help you today?"
+      }
+    },
+    {
+      "n": 23,
+      "block": "langgraph",
+      "slug": "nodo-de-herramientas",
+      "title": "Un nodo que ejecuta herramientas",
+      "problem": "Queremos el `for call in response.tool_calls` de la etapa 15, pero como un nodo.",
+      "code": "code/stage-23.py",
+      "requires": [
+        "ANTHROPIC_API_KEY"
+      ],
+      "terms": [
+        {
+          "id": "toolnode",
+          "label": "ToolNode(tools)",
+          "tokens": [
+            "ToolNode"
+          ],
+          "origin": "`langgraph.prebuilt` (un nodo ya hecho)",
+          "receives": "La lista de herramientas, y en cada ejecución, el estado",
+          "does": "Toma los `tool_calls` del **último** mensaje y ejecuta cada herramienta buscándola por su nombre",
+          "returns": "`{\"messages\": [ToolMessage, ...]}`"
+        }
+      ],
+      "notes": [
+        "Aquí el camino es fijo: `model → tools → END`. Si el modelo no pidiera ninguna herramienta, el nodo `tools` no tendría nada que hacer. Eso lo resolvemos en la siguiente etapa."
+      ],
+      "output": {
+        "kind": "expected",
+        "text": "HumanMessage\nAIMessage\nToolMessage"
+      }
+    },
+    {
+      "n": 24,
+      "block": "langgraph",
+      "slug": "decidir-el-camino",
+      "title": "Decidir el camino: el while convertido en grafo",
+      "problem": "El grafo termina justo después de la herramienta, así que el modelo nunca ve el resultado. Y si no pide herramientas, igual pasa por `tools`. Hay que **decidir** a dónde ir.",
+      "code": "code/stage-24.py",
+      "requires": [
+        "ANTHROPIC_API_KEY"
+      ],
+      "terms": [
+        {
+          "id": "route",
+          "label": "route(state)",
+          "tokens": [
+            "route"
+          ],
+          "origin": "La definimos aquí",
+          "receives": "El estado",
+          "does": "Mira si el último mensaje trae `tool_calls`",
+          "returns": "El **nombre** del siguiente nodo: `\"tools\"` o `END`"
+        },
+        {
+          "id": "cond",
+          "label": "add_conditional_edges(nodo, función)",
+          "tokens": [
+            "add_conditional_edges"
+          ],
+          "origin": "Método de `StateGraph`",
+          "receives": "Un nodo de origen y una función enrutadora",
+          "does": "Después del nodo, llama a la función y va a donde ella diga",
+          "returns": "El mismo constructor"
+        }
+      ],
+      "bridge": {
+        "caption": "La etapa 15 y esta hacen lo mismo",
+        "headers": [
+          "Etapa 15 (a mano)",
+          "Etapa 24 (grafo)"
+        ],
+        "rows": [
+          [
+            "`while response.tool_calls:`",
+            "`route` + `add_conditional_edges`"
+          ],
+          [
+            "`for call ... get_weather.invoke(call)`",
+            "nodo `\"tools\"` (`ToolNode`)"
+          ],
+          [
+            "`response = model.invoke(messages)`",
+            "arista `\"tools\" → \"model\"`"
+          ],
+          [
+            "`messages.append(...)`",
+            "la regla de `MessagesState`"
+          ]
+        ]
+      },
+      "output": {
+        "kind": "expected",
+        "text": "HumanMessage\nAIMessage\nToolMessage\nAIMessage"
+      }
+    },
+    {
+      "n": 25,
+      "block": "langgraph",
+      "slug": "codigo-final",
+      "title": "Usar el enrutador que ya viene hecho",
+      "problem": "`route` es tan común que LangGraph ya trae uno igual. Mejor usarlo que mantener el nuestro.",
+      "code": "code/stage-25.py",
+      "requires": [
+        "ANTHROPIC_API_KEY"
+      ],
+      "terms": [
+        {
+          "id": "toolscond",
+          "label": "tools_condition",
+          "tokens": [
+            "tools_condition"
+          ],
+          "origin": "`langgraph.prebuilt`",
+          "receives": "El estado",
+          "does": "Lo mismo que nuestro `route`",
+          "returns": "`\"tools\"` o `END`. Por eso el nodo **tiene que** llamarse `\"tools\"`"
+        }
+      ],
+      "notes": [
+        "Ya no se importa `END`, porque `tools_condition` lo usa por dentro.",
+        "✅ Esta etapa es **idéntica** al código objetivo."
+      ],
+      "output": {
+        "kind": "expected",
+        "text": "It's sunny in Lima right now."
+      }
+    }
+  ]
+}
